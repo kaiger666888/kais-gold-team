@@ -56,7 +56,7 @@ def _format_registration_summary(executor) -> str:
           comfyui-primary — ComfyUI (primary)
           comfyui-auxiliary — ComfyUI (auxiliary)
         [SUBPROCESS]
-          tts-http — Triple-Track TTS
+          facefusion-engine — FaceFusion (SUBPROCESS 示例)
         ...
     Empty sections are omitted.
     """
