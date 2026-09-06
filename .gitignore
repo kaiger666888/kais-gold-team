@@ -11,3 +11,4 @@ wheels/
 additional_src/
 .tts_logs/
 .tts_pids/
+py312/
