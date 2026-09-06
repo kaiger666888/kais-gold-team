@@ -1,26 +1,15 @@
 """Engine abstraction layer — pluggable GPU engine interfaces."""
-import logging
-
 from src.v6.engines.base import BaseEngine, EngineStatus, EngineCapabilities
 from src.v6.engines.comfyui import ComfyUIEngine
 from src.v6.engines.color_grade import ColorGradeEngine
 from src.v6.engines.hunyuan3d import Hunyuan3DEngine
 from src.v6.engines.hunyuan3d_mv import Hunyuan3DMvEngine
 from src.v6.engines.mock import MockEngine
-from src.v6.engines.tts_http import TripleTrackTTSEngine
 
-# In-process TTS tracker pulls the heavy local TTS stack (numba/torch/
-# librosa/...). Not installed in the slim image — degrade gracefully; TTS
-# still works via TripleTrackTTSEngine (HTTP) above.
-try:
-    from src.v6.engines.tts import TTSTracker, TTSTrack
-except Exception as _tts_exc:  # pragma: no cover — depends on image flavour
-    TTSTracker = None
-    TTSTrack = None
-    logging.getLogger(__name__).warning(
-        "In-process TTS tracker unavailable (heavy deps not installed): %s",
-        _tts_exc,
-    )
+# 三轨 TTS 引擎面已退役（2026-09-06）：TTSTracker/TTSTrack（engines/tts.py，
+# in-process 三轨壳）与 TripleTrackTTSEngine（engines/tts_http.py，三轨 HTTP 面）
+# 均已整体删除，不再对外导出。现役 TTS = Breeze :5130（宿主 systemd，不在本仓）
+# + KAP qwenTts 路由。
 
 __all__ = [
     "BaseEngine",
@@ -31,7 +20,4 @@ __all__ = [
     "Hunyuan3DEngine",
     "Hunyuan3DMvEngine",
     "MockEngine",
-    "TTSTracker",
-    "TTSTrack",
-    "TripleTrackTTSEngine",
 ]

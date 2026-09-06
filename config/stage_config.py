@@ -1,6 +1,7 @@
 """V3.6 Stage Configuration — 6 stages for 3090 dynamic VRAM partitioning.
 
 2026-09-02: "video_preview" stage (heavy_model: ltx_i2v) 已随 ltx_i2v 引擎退役移除.
+2026-09-06: 三轨 TTS (cosyvoice/gpt_sovits) 已退役——image_draw resident_light 与 Combo-Audio-Full 同批清理.
 
 Each stage defines:
     - heavy_model: the model that occupies the Heavy slot on 3090
@@ -19,7 +20,7 @@ STAGE_CONFIG: dict[str, dict] = {
         "heavy_model": "sdxl_lightning",
         "heavy_vram": 6000,
         "light_pool_max": 15000,
-        "resident_light": ["cosyvoice", "whisper", "wd14", "rvc", "uvr5"],
+        "resident_light": ["whisper", "wd14", "rvc", "uvr5"],
         "desc": "海量抽卡+音频并行",
     },
     # "video_preview" (heavy_model: ltx_i2v) 已退役 — 2026-09-02 ltx_i2v 引擎下线, 整条移除

@@ -15,6 +15,11 @@ with 7 stages dynamically selecting the appropriate allocation column.
 
 2026-09-02: nodes 16/18 (文生视频/图生视频低参预览, ltx_i2v) 已随 ltx_i2v 引擎退役
 删除, 任务编号保留不重排以维持 task id 稳定性。
+2026-09-06: stages 29/30 (文生语音 TTS/语音克隆, cosyvoice/gpt_sovits) 已退役
+删除, 编号保留不重排；现役 TTS = Breeze :5130 + KAP qwenTts（均在仓外）。
+
+2026-09-02: nodes 16/18 (文生视频/图生视频低参预览, ltx_i2v) 已随 ltx_i2v 引擎退役
+删除, 任务编号保留不重排以维持 task id 稳定性。
 """
 
 from __future__ import annotations
@@ -232,22 +237,8 @@ ROUTING_TABLE: dict[int, dict] = {
         "overflow": {"gpu": "3060ti", "combo": "Combo-Understand"},
         "cpu": None,
     },
-    29: {
-        "name": "文生语音 TTS",
-        "model_id": "cosyvoice",
-        "preview": {"gpu": "3090", "slot": "light", "note": "CosyVoice 6G Light"},
-        "heavy": None,
-        "overflow": {"gpu": "3060ti", "combo": "Combo-Audio-Full"},
-        "cpu": None,
-    },
-    30: {
-        "name": "语音克隆",
-        "model_id": "gpt_sovits",
-        "preview": {"gpu": "3090", "slot": "light", "note": "GPT-SoVITS 4G Light"},
-        "heavy": None,
-        "overflow": {"gpu": "3060ti", "combo": "Combo-Audio-Full"},
-        "cpu": None,
-    },
+    # 29 (文生语音 TTS, cosyvoice) 已退役 — 2026-09-06 三轨 TTS 引擎下线, 编号保留不重排
+    # 30 (语音克隆, gpt_sovits) 已退役 — 2026-09-06 三轨 TTS 引擎下线, 编号保留不重排
     31: {
         "name": "语音变声",
         "model_id": "rvc",

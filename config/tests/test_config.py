@@ -75,9 +75,9 @@ class TestComboConfig:
     These tests are kept for backwards compatibility.
     """
 
-    def test_seven_combos_defined(self):
-        """V3.6 defines exactly 7 Combos."""
-        assert len(COMBO_3060TI) == 7
+    def test_six_combos_defined(self):
+        """V3.6 defined 7 Combos; Combo-Audio-Full (cosyvoice+gpt_sovits) 已退役 2026-09-06 → 6."""
+        assert len(COMBO_3060TI) == 6
 
     def test_required_combo_keys(self):
         """Each Combo must have models, strategy, desc."""
@@ -235,9 +235,10 @@ class TestRoutingTable:
                     f"Node {node_id}: unknown overflow combo '{combo_id}'"
                 )
 
-    def test_at_least_35_nodes(self):
-        """V3.6 requires at least 35 task nodes."""
-        assert len(ROUTING_TABLE) >= 35
+    def test_at_least_34_nodes(self):
+        """V3.6 required 35+ nodes; ltx_i2v (16/18) retired 2026-09-02 and
+        三轨 TTS stages 29/30 (cosyvoice/gpt_sovits) 已退役 2026-09-06 → floor 34."""
+        assert len(ROUTING_TABLE) >= 34
 
     def test_cpu_nodes_have_cpu_entry(self):
         """CPU-only nodes must have a cpu entry."""

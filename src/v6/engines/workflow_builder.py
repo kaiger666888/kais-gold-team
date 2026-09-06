@@ -13,7 +13,8 @@ Supports:
   - FLUX + TRELLIS full pipeline (via build_flux_trellis_full_workflow)
   - ComfyUI Lip Sync workflows (via build_lipsync_workflow) — LatentSync
   - ComfyUI Frame Interpolation workflows (via build_frame_interpolate_workflow) — RIFE VFI
-  - TTS workflows (via build_tts_workflow) — subprocess-based, not ComfyUI
+  - TTS parameter dict (via build_tts_workflow) — not ComfyUI; the three-track
+    backend it fed was retired 2026-09-06, the builder is kept for TTS-type tasks
   - Hunyuan3D workflows (via build_hunyuan3d_workflow) — subprocess-based
   - Shot Analysis workflows (via build_shot_analysis_workflow) — per-shot cinematic
     deconstruction: ShotGeometryLK + AILab_QwenVL_Advanced (semantic) +
@@ -384,16 +385,20 @@ def build_tts_workflow(
     language: str = "auto",
     reference_audio: str = "",
 ) -> dict[str, Any]:
-    """Build a TTS workflow dict for the TTSTracker.
+    """Build a TTS parameter dict for TTS-type tasks.
 
-    Returns a parameter dict consumed by TTSTracker.submit().
+    退役注记（2026-09-06）：三轨 TTS 退役后本函数不再面向 TTSTracker——
+    消费方 engines/tts.py 已整体删除，原 track 路由字段与 zh/en/bilingual
+    轨道值及 gpt_sovits/chatterbox/cosyvoice backend 值已随三轨退役一并删除；
+    backend/language 现仅作为不透明参数透传，实际 TTS 由仓外
+    Breeze :5130 / KAP qwenTts 承接。
 
     Args:
         text: Text to synthesize.
         voice: Voice name.
         speed: Speech speed multiplier.
-        backend: 'auto', 'gpt_sovits', 'chatterbox', 'cosyvoice'.
-        language: 'zh', 'en', 'auto', 'bilingual'.
+        backend: 'auto'（历史三轨枚举值已随三轨退役删除）.
+        language: 'auto'（历史三轨枚举值已随三轨退役删除）.
         output_path: Explicit output file path.
         task_id: Used for auto-generating output path.
         reference_audio: Optional reference audio for voice cloning.
@@ -414,7 +419,6 @@ def build_tts_workflow(
         "output_path": output_path,
         "language": language,
         "reference_audio": reference_audio,
-        "track": backend if backend in ("zh", "en", "bilingual", "gpt_sovits", "chatterbox", "cosyvoice") else "",
     }
 
 
