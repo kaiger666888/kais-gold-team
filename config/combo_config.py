@@ -10,11 +10,7 @@ This config is kept for backwards compatibility but should not be used.
 from __future__ import annotations
 
 COMBO_3060TI: dict[str, dict] = {
-    "Combo-Audio-Full": {
-        "models": {"cosyvoice": 6000, "gpt_sovits": 4000},
-        "strategy": "serial_swap",
-        "desc": "TTS + 克隆串行",
-    },
+    # "Combo-Audio-Full" (cosyvoice + gpt_sovits) 已退役 — 2026-09-06 三轨 TTS 引擎下线, 整条移除
     "Combo-Sync": {
         "models": {"musetalk": 4000, "rvc": 2000, "rife": 2000},
         "strategy": "resident",

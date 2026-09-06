@@ -40,14 +40,9 @@ def _make_hunyuan3d_mv_engine():
                               code_dir="/tmp/test_code")
 
 
-def _make_tts_tracker():
-    from src.v6.engines.tts import TTSTracker
-    return TTSTracker(idle_timeout=300, output_root="/tmp/test_output")
-
-
-def _make_tts_http_engine():
-    from src.v6.engines.tts_http import TripleTrackTTSEngine
-    return TripleTrackTTSEngine(output_root="/tmp/test_output")
+# 三轨 TTS 测试桩已随三轨退役移除（2026-09-06）——原 _make_tts_tracker /
+# _make_tts_http_engine 桩对应的 engines/tts.py、engines/tts_http.py 已整删，
+# 现役 TTS = Breeze :5130 + KAP qwenTts（均在仓外，不属本仓引擎面）。
 
 
 def _make_joycaption_engine():
@@ -128,13 +123,7 @@ class TestBackendTypeClassification:
         engine = _make_hunyuan3d_mv_engine()
         assert engine.backend_type == BackendType.SUBPROCESS
 
-    def test_06_tts_tracker_is_subprocess(self):
-        engine = _make_tts_tracker()
-        assert engine.backend_type == BackendType.SUBPROCESS
-
-    def test_07_triple_track_tts_engine_is_subprocess(self):
-        engine = _make_tts_http_engine()
-        assert engine.backend_type == BackendType.SUBPROCESS
+    # test_06 / test_07（三轨 TTS 引擎 backend_type）已随三轨退役移除（2026-09-06）
 
     def test_08_mock_engine_is_mock(self):
         engine = _make_mock_engine()
@@ -435,7 +424,8 @@ class TestEnginesApiBackendType:
 
     def test_subprocess_engine_backend_type_value(self):
         """Subprocess engines should report backend_type=subprocess."""
-        from src.v6.engines.tts import TTSTracker
+        # 原以 TTSTracker 为样本——已随三轨退役改用 Hunyuan3DEngine（同为 SUBPROCESS）
+        from src.v6.engines.hunyuan3d import Hunyuan3DEngine
 
-        engine = TTSTracker(idle_timeout=300, output_root="/tmp/test_output")
+        engine = Hunyuan3DEngine(output_root="/tmp/test_output", model_dir="/tmp/test_model")
         assert engine.backend_type.value == "subprocess"

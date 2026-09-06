@@ -39,7 +39,6 @@ VRAM_ESTIMATES: dict[str, int] = {
     "foleycrafter": 8000,
     "blender": 8000,
     "forge": 4000,
-    "gpt_sovits": 4000,
     "liveportrait": 4000,
     "motiongpt": 4000,
     "musetalk": 4000,

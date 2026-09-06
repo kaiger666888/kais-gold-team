@@ -1,6 +1,7 @@
 """NVIDIA Kimodo Motion Generation Engine — in-process, lazy-load, idle-unload.
 
-Mirrors the TTSTracker pattern: model loads directly into the gold-team
+In-process pattern (formerly mirrored by TTSTracker — 已随三轨 TTS 于
+2026-09-06 退役删除): model loads directly into the gold-team
 Python process on first request, unloads after 5 min idle to free VRAM
 for other engines on the shared 3090. Tasks are serialized — when Kimodo
 runs, it has the full 24GB available (~17GB used).

@@ -110,15 +110,7 @@ MODELS: dict[str, dict] = {
         "triton_hash": "yue_7b_fp16_sm86",
     },
     # ── Light Models (3090 Light pool / 3060Ti overflow) ──
-    "cosyvoice": {
-        "vram": 6000,
-        "precision": "bf16",
-        "category": "Light",
-        "combo_id": "Combo-Audio-Full",
-        "weight_path": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
-        "runtime": "audio-runtime",
-        "triton_hash": "cosyvoice3_rl_fp16_sm86",
-    },
+    # "cosyvoice" 注册块已退役 — 2026-09-06 三轨 TTS 引擎下线, 整块移除
     "whisper": {
         "vram": 3000,
         "precision": "fp16",
@@ -155,15 +147,7 @@ MODELS: dict[str, dict] = {
         "runtime": "audio-runtime",
         "triton_hash": "uvr5_fp16_sm86",
     },
-    "gpt_sovits": {
-        "vram": 4000,
-        "precision": "fp16",
-        "category": "Light",
-        "combo_id": "Combo-Audio-Full",
-        "weight_path": "fishaudio/GPT-SoVITS",
-        "runtime": "audio-runtime",
-        "triton_hash": "gpt_sovits_fp16_sm86",
-    },
+    # "gpt_sovits" 注册块已退役 — 2026-09-06 三轨 TTS 引擎下线, 整块移除
     "musetalk": {
         "vram": 4000,
         "precision": "fp16",

@@ -7,7 +7,8 @@ Two-stage pipeline:
           onto the geometry from the input image.
 
 Designed to be invoked as a subprocess by ``src/v6/engines/hunyuan3d.py``
-(fire-and-forget pattern, identical to ``scripts/tts_infer.py``).
+(fire-and-forget pattern; the ``scripts/tts_infer.py`` sibling 已随三轨
+TTS 于 2026-09-06 退役删除).
 
 Usage (geometry only):
     python scripts/hunyuan3d_infer.py \\
