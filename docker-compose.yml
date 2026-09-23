@@ -134,6 +134,15 @@ services:
       #     # DEFAULT_GPU_INDEX (可能指错卡, 必须配置)。
       #   GOLD_TEAM_GPU_FAIL_OPEN: "0"   # 默认关。=1 时查询失败回退旧 fail-open
       #     # (恒报满额空闲) —— 仅作 J3-B 回滚逃生口, 详见设计 §5 回滚序列。
+      #
+      # ── J3-C KAP 提交闸 env (2026-09-23, 设计 §2.1) ──
+      #   GOLD_TEAM_KAP_GATE: "1"        # 默认开。=0 整闸关闭回基线行为 (回滚用)。
+      #   KAP_GPU_QUEUE_URL: http://172.17.0.1:10588/api/production/gpu-queue
+      #     # KAP 观测端点 (宿主网关口径同 COMFYUI_HOST)。不可达 = 恒 fail-open
+      #     # 放行 (退化为不开闸, 不会死锁)。
+      #   GOLD_TEAM_KAP_GATE_MAX_WAIT_SEC: "900"
+      #     # 本地 GPU 任务等待 KAP GPU1 空闲的上限 (< TASK_TIMEOUT_SEC 960s);
+      #     # 超时 fail-open 放行 + ERROR + 任务 metadata 标 waited_on_kap。
     volumes:
       - ${OUTPUT_DIR:-/mnt/agents/output}:/mnt/agents/output
       - ${MODELS_DIR:-/opt/kais/models}:/opt/kais/models:ro
