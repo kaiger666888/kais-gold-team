@@ -123,6 +123,17 @@ services:
       HUNYUAN3D_PAINT_MODEL_DIR: /data/models/Hunyuan3D-2.1
       KAIS_HUNYUAN3D_PYTHON: python
       # 云端引擎 API Keys 从 .env 注入
+      #
+      # ── J3-B GPU 真值 env (2026-09-23, docs/j3-priority-and-crossaccount-design.md §2.0) ──
+      # 生产 compose 在 KAP 仓 (kais-aigc-platform), 本块仅作文档镜像; 上线时把下列
+      # env 加进 KAP 仓 gold-team 服务的 environment:
+      #   GOLD_TEAM_GPU_UUID: GPU-c5cdd49c-5a18-7d0b-2af5-1d2f642538c6
+      #     # CDI 锚定的宿主 GPU1 UUID → gpu_monitor.resolve_gpu_index() 反查容器内
+      #     # index (CDI 单卡容器重编号为 0, 宿主编号 1 在容器内不可见 = 旧 bug 根因)。
+      #     # 不设也可: 单卡可见时自动取该卡; 多卡可见且未设会响亮 ERROR 并兜底
+      #     # DEFAULT_GPU_INDEX (可能指错卡, 必须配置)。
+      #   GOLD_TEAM_GPU_FAIL_OPEN: "0"   # 默认关。=1 时查询失败回退旧 fail-open
+      #     # (恒报满额空闲) —— 仅作 J3-B 回滚逃生口, 详见设计 §5 回滚序列。
     volumes:
       - ${OUTPUT_DIR:-/mnt/agents/output}:/mnt/agents/output
       - ${MODELS_DIR:-/opt/kais/models}:/opt/kais/models:ro

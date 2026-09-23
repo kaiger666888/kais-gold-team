@@ -26,6 +26,7 @@ def _extract_comfyui_error(messages) -> str:
     return json.dumps(messages, ensure_ascii=False)[:500]
 
 from src.v6.engines.base import BackendType, BaseEngine, EngineCapabilities, EngineStatus
+from src.v6.gpu_monitor import get_gpu_vram_usage
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,24 @@ DEFAULT_COMFYUI_HOST = "127.0.0.1"
 DEFAULT_COMFYUI_PORT = 8188
 POLL_INTERVAL_SEC = 1.0
 POLL_TIMEOUT_SEC = 600.0  # 10 min max wait
+
+
+def _runtime_vram_available_mb() -> int:
+    """True free VRAM on the inference GPU at engine construction time.
+
+    J3-B §2.0 companion: replaces the hardcoded ``24576`` — the profile
+    figure must come from nvidia-smi truth (the container-visible card IS
+    the host GPU1 this ComfyUI serves).  Degraded (blind) → 0 so the
+    router's degrade path takes over instead of assuming an empty card.
+    """
+    try:
+        info = get_gpu_vram_usage()
+    except Exception:
+        return 0
+    free_mb = info.get("free_mb")
+    if info.get("degraded") or free_mb is None:
+        return 0
+    return int(free_mb)
 
 
 # Capability profiles keyed by engine_id
@@ -47,12 +66,16 @@ _ENGINE_PROFILES: dict[str, dict[str, Any]] = {
             "image_pulid", "image_draw_ipadapter", "controlnet_depth", "wan_i2v",
         ],
         "vram_total_mb": 24576,
-        "vram_available_mb": 24576,
+        # J3-B: None → resolved from get_gpu_vram_usage() truth at engine
+        # construction (degraded → 0, triggering the router degrade path).
+        "vram_available_mb": None,
         "models": ["flux-dev-fp8", "flux-dev-ipa", "wan2.2-14b", "ltx-2.3-fp8", "real-esrgan", "facefusion"],
     },
     "comfyui-auxiliary": {
         "name": "ComfyUI Auxiliary (RTX 3060 Ti)",
         "supported_types": ["upscale", "face_restore", "image_refine", "image_draw"],
+        # Auxiliary lives on the host 3060 Ti, which the GPU1-pinned gold-team
+        # container cannot see — static figures stay (not this card's truth).
         "vram_total_mb": 5500,
         "vram_available_mb": 5500,
         "models": ["real-esrgan", "facefusion"],
@@ -68,7 +91,8 @@ _FALLBACK_PROFILE = {
             "image_pulid", "controlnet_depth", "wan_i2v",
     ],
     "vram_total_mb": 24576,
-    "vram_available_mb": 24576,
+    # J3-B: None → resolved at construction, same as comfyui-primary above.
+    "vram_available_mb": None,
     "models": ["flux-dev-fp8", "flux-dev-ipa", "wan2.2-14b", "ltx-2.3-fp8", "real-esrgan", "facefusion"],
 }
 
@@ -104,7 +128,11 @@ class ComfyUIEngine(BaseEngine):
         self._poll_timeout = poll_timeout
         self._base_url = f"http://{host}:{port}"
         self._http: Optional[httpx.AsyncClient] = None
-        self._profile = _ENGINE_PROFILES.get(self._engine_id, _FALLBACK_PROFILE)
+        # Per-instance copy: vram_available_mb=None (primary/fallback profiles)
+        # is replaced with the nvidia-smi truth resolved at construction.
+        self._profile = dict(_ENGINE_PROFILES.get(self._engine_id, _FALLBACK_PROFILE))
+        if self._profile.get("vram_available_mb") is None:
+            self._profile["vram_available_mb"] = _runtime_vram_available_mb()
 
     @property
     def name(self) -> str:
