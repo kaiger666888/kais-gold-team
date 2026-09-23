@@ -32,6 +32,14 @@ class GPUGuardMiddleware(BaseHTTPMiddleware):
         try:
             from src.v6.gpu_monitor import get_gpu_vram_usage, can_allocate
             info = get_gpu_vram_usage()
+
+            # J3-B: degraded reading (query failed / GPU unresolvable) — no
+            # truthful free figure to judge against, so skip the eviction
+            # pass.  The strict fail-closed lives in can_allocate; this
+            # middleware stays best-effort as before.
+            if info.get("degraded"):
+                return
+
             free_mb = info.get("free_mb", 0)
 
             if free_mb >= _HEADROOM_MB:

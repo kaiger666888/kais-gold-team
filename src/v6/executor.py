@@ -8,7 +8,7 @@ import os
 from typing import Any, Optional
 
 from src.v6.callbacks import build_callback_payload, send_callback
-from src.v6.engines.base import BaseEngine
+from src.v6.engines.base import BackendType, BaseEngine
 from src.v6.engines.comfyui import ComfyUIEngine
 from src.v6.engines.mock import MockEngine
 from src.v6.models.task import (
@@ -165,6 +165,20 @@ class TaskExecutor:
                 error=f"No engine available for '{engine_id}'",
             )
             return
+
+        # ── J3-C: KAP GPU 提交闸 (设计 §2.1) ──
+        # 出队执行前、引擎容器启动前 (engine.submit 才 spawn 容器)。202-即回
+        # 的 API 受理语义不动 — 等待发生在 worker 内, asyncio.Queue 即缓冲层。
+        waited_on_kap = False
+        gate_mode = self._kap_gate_mode(engine)
+        if gate_mode:
+            from src.v6 import kap_gate
+            gate_result = await kap_gate.wait_for_kap_gpu_free(
+                task.task_id, wait=(gate_mode == "wait"))
+            if gate_result.get("waited_on_kap"):
+                # 等待超时 fail-open 放行 — 立即标记, 失败路径也留对账线索
+                waited_on_kap = True
+                await store.update(task.task_id, metadata=TaskMetadata(waited_on_kap=True))
 
         try:
             # Build workflow from task params
@@ -738,6 +752,8 @@ class TaskExecutor:
                         inference_time_sec=3.0,
                         gpu_memory_peak_gb=8.0,
                         model_name=engine.name,
+                        # J3-C: 超时放行的对账标记不被完成态覆盖 (kmc 侧可观测)
+                        **({"waited_on_kap": True} if waited_on_kap else {}),
                     )
                     await store.update(
                         task.task_id,
@@ -963,6 +979,26 @@ class TaskExecutor:
                     downloaded.append(a)
 
         return {"outputs": downloaded}
+
+    @staticmethod
+    def _kap_gate_mode(engine: BaseEngine) -> Optional[str]:
+        """J3-C gate scope (设计 §2.1): ``'wait'`` | ``'observe'`` | ``None``.
+
+        - cloud-* → None — 远端算力, 与本地卡无竞争
+        - ComfyUI backend → 'observe' — 过闸不等待: ComfyUI 任务经其内部
+          队列与 KAP 派发天然合流 (走宿主 comfyui-primary), 再等是双重排队
+        - config-driven 引擎 requires_gpu=true → 'wait' — 本地引擎容器
+          ``--gpus device=1`` 恒落宿主 GPU1 (container_manager), 与 KAP 池同卡
+        - 其余 (CPU docker 引擎 / subprocess / mock) → None
+        """
+        engine_id = str(getattr(engine, "engine_id", "") or "")
+        if engine_id.startswith("cloud-"):
+            return None
+        if getattr(engine, "backend_type", None) == BackendType.COMFYUI:
+            return "observe"
+        if getattr(getattr(engine, "_config", None), "requires_gpu", False):
+            return "wait"
+        return None
 
     def _resolve_engine(self, engine_id: str, task: GenerationTask) -> Optional[BaseEngine]:
         """Resolve engine by ID, preferring real engines over mock.
