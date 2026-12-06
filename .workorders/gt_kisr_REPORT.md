@@ -88,3 +88,15 @@ FAILED tests/test_tasktype_coverage.py::...::test_music_routes_to_engine
 | `executor.py` UPSCALE 默认 `4x-UltraSharp.pth` → build_upscale_workflow | ✅ 已切 kisr（逃生口保留） |
 | `workflow_builder.py:1259` `build_upscale_workflow` | ✅ DEPRECATED 标注，函数体保留 |
 | `workflow_builder.py:1307-1309` `build_face_restore_workflow`（第二同族） | ✅ DEPRECATED 标注；FACE_RESTORE 任务路由未迁移（工单范围外，见 §5.1） |
+
+---
+
+## 8. operator 复算终局 (2026-12-06 20:05 Hermes)
+
+- **pytest 独立复跑**: 172 total, 170 passed / 2 failed（失败=test_tasktype_coverage 两用例 shot_analysis/color_grade 缺引擎覆盖——**基线 f640cba 同样这 2 个失败**, 失败集 diff 完全一致=零新增回归）。司机自报"173 passed / 2 failed"与复算 170 差 3: 因 pytest-asyncio 插件当时不在 python3.14 venv（UnknownMark 吞测试, 已装 1.5.0 修复后 kisr 9 用例全绿）。另 2 个 collection error (test_live_smoke.py / test_regression_verification.kap-ref.py) = 基线自带, 非本批引入。
+- **fail-closed 代码走查**: kisr_client.py:163,171 token 缺失 → KisrError 写明 GOLD_TEAM_KAP_TOKEN ✓
+- **DEPRECATED 1207 标注**: 2 处 (build_upscale_workflow + build_face_restore_workflow) ✓
+- **越界检查**: kap_gate.py / router.py / local_pool.py 零改动 ✓
+- **白名单内意外项**: docker-compose.yml + kisr_client.py 新文件 (均在工单授权范围内: compose=env 注释样板, client=kisr jobs 客户端抽取)
+- **T5 真机冒烟**: 未跑 — gold-team 服务当前未起 + KAP_UGQ_GPUS=1 (游戏模式, kisr 无 feasible GPU), 退出游戏模式后按 §6 指引补枪
+- **遗留**: ①FACE_RESTORE 任务路由仍指 GAN (工单范围外, 需下张工单) ②test_tasktype_coverage 基线自带 2 失败 (与 UMAPPED tasktype 覆盖策略有关, 属仓历史债) ③T5 待游戏模式退出
