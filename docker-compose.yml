@@ -143,6 +143,15 @@ services:
       #   GOLD_TEAM_KAP_GATE_MAX_WAIT_SEC: "900"
       #     # 本地 GPU 任务等待 KAP GPU1 空闲的上限 (< TASK_TIMEOUT_SEC 960s);
       #     # 超时 fail-open 放行 + ERROR + 任务 metadata 标 waited_on_kap。
+      #
+      # ── UPSCALE → KAP kisr env (Kai 1207 令, GAN 超分退役; 样板见 .env.example) ──
+      #   GOLD_TEAM_KAP_BASE: http://172.17.0.1:10588
+      #     # KAP jobs 统一任务面 base (宿主网关口径同 KAP_GPU_QUEUE_URL)。
+      #   GOLD_TEAM_KAP_TOKEN: <KAP 仓 .env KAP_ADMIN_TOKEN>
+      #     # Bearer token — 必填; 缺失 UPSCALE 任务 fail-closed (禁静默降级
+      #     # 回已退役 GAN 路径)。
+      #   GOLD_TEAM_KISR_TIMEOUT_SEC: "300"
+      #     # kisr 轮询总超时 — ×4 懒加载首单实测 88s 的 3 倍余量。
     volumes:
       - ${OUTPUT_DIR:-/mnt/agents/output}:/mnt/agents/output
       - ${MODELS_DIR:-/opt/kais/models}:/opt/kais/models:ro

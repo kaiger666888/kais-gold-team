@@ -1261,7 +1261,9 @@ def build_upscale_workflow(
     upscale_model_name: str = "4x-UltraSharp.pth",
     filename_prefix: str = "upscaled",
 ) -> dict[str, Any]:
-    """Build a 4x upscale ComfyUI workflow for auxiliary GPU (3060 Ti).
+    """DEPRECATED 1207: GAN 超分已退役，UPSCALE 任务默认走 KAP kisr（见 executor.py）；本函数仅供 engine=comfyui_upscale 显式回滚。
+
+    Build a 4x upscale ComfyUI workflow for auxiliary GPU (3060 Ti).
 
     Simple pipeline: LoadImage -> UpscaleModelLoader -> ImageUpscaleWithModel -> SaveImage.
 
@@ -1309,7 +1311,9 @@ def build_face_restore_workflow(
     model_name: str = "4x-UltraSharp.pth",
     filename_prefix: str = "face_restored",
 ) -> dict[str, Any]:
-    """Build a face restoration / image enhancement ComfyUI workflow.
+    """DEPRECATED 1207: GAN 超分已退役，UPSCALE 任务默认走 KAP kisr（见 executor.py）；本函数仅供 engine=comfyui_upscale 显式回滚。
+
+    Build a face restoration / image enhancement ComfyUI workflow.
 
     NOTE: CodeFormer mtb nodes not functional (mtb face enhance only supports
     GFPGAN/RestoreFormer models which are not installed). Falls back to
