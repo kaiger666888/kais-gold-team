@@ -346,3 +346,45 @@ class TestBuildFrameInterpolateWorkflow:
             build_frame_interpolate_workflow(
                 video_input="../etc/passwd",
             )
+
+
+class TestDeprecatedUpscaleWorkflows:
+    """1207 GAN 超分退役 — 退役标注 + 回滚锚完整性.
+
+    build_upscale_workflow / build_face_restore_workflow (同族 GAN
+    UpscaleModelLoader 构建器) 已标注 DEPRECATED; UPSCALE 默认走 KAP kisr
+    (见 executor.py / kisr_client.py)。函数体不删 — 仅供
+    params.engine=comfyui_upscale 显式回滚逃生口。
+    """
+
+    def test_upscale_workflow_docstring_deprecated(self):
+        from src.v6.engines.workflow_builder import build_upscale_workflow
+        assert build_upscale_workflow.__doc__.startswith(
+            "DEPRECATED 1207: GAN 超分已退役，UPSCALE 任务默认走 KAP kisr"
+            "（见 executor.py）"), "退役标注缺失 — 见工单 §1-T2"
+
+    def test_face_restore_workflow_docstring_deprecated(self):
+        """同族函数 (工单 §0 第二个死链 :1309) 同批标注。"""
+        from src.v6.engines.workflow_builder import build_face_restore_workflow
+        assert build_face_restore_workflow.__doc__.startswith("DEPRECATED 1207")
+
+    def test_upscale_workflow_body_rollback_anchor_intact(self):
+        """函数体不删 (工单 §1-T2) — 逃生口仍产出原样 GAN workflow。"""
+        from src.v6.engines.workflow_builder import build_upscale_workflow
+        workflow = build_upscale_workflow(
+            image_name="in.png",
+            upscale_model_name="4x-UltraSharp.pth",
+        )
+        classes = [n.get("class_type") for n in workflow.values()
+                   if isinstance(n, dict)]
+        assert classes == ["LoadImage", "UpscaleModelLoader",
+                           "ImageUpscaleWithModel", "SaveImage"]
+        assert workflow["2"]["inputs"]["model_name"] == "4x-UltraSharp.pth"
+
+    def test_face_restore_workflow_body_rollback_anchor_intact(self):
+        from src.v6.engines.workflow_builder import build_face_restore_workflow
+        workflow = build_face_restore_workflow(image_name="in.png")
+        classes = [n.get("class_type") for n in workflow.values()
+                   if isinstance(n, dict)]
+        assert classes == ["LoadImage", "UpscaleModelLoader",
+                           "ImageUpscaleWithModel", "SaveImage"]

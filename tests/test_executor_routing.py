@@ -8,7 +8,7 @@ Covers:
   test_video_final_lip_sync_routing      WFB-08  VIDEO_FINAL + params.extra.mode="lip_sync"
   test_video_final_default_wan_i2v       regression — VIDEO_FINAL without mode → wan_i2v
   test_upscale_frame_interp_routing      WFB-08  UPSCALE + params.extra.mode="frame_interp"
-  test_upscale_default_image             regression — UPSCALE without mode → image upscale
+  test_upscale_default_image             regression (1207) — UPSCALE without mode → KAP kisr 全链
   test_lip_sync_missing_video_fails      WFB-08  lip_sync without video → FAILED
   test_lip_sync_missing_audio_fails      WFB-08  lip_sync without audio_input → FAILED
   test_frame_interp_missing_video_fails  WFB-08  frame_interp without video → FAILED
@@ -664,7 +664,7 @@ class TestFrameInterpRouting:
     """Verify UPSCALE + params.extra.mode="frame_interp" selects RIFE builder."""
 
     def test_upscale_frame_interp_routing(self):
-        """WFB-08: UPSCALE + extra.mode="frame_interp" must produce RIFE VFI node."""
+        """WFB-08: UPSCALE + extra.mode="frame_interp" must produce RIFE VFI node (优先于 1207 默认 kisr 路径)."""
         from src.v6.engines.workflow_builder import build_frame_interpolate_workflow
 
         task = _make_task(
@@ -675,7 +675,9 @@ class TestFrameInterpRouting:
             },
         )
 
-        # Simulate the routing logic the executor will use
+        # Simulate the routing logic the executor will use:
+        # frame_interp 分支先于默认臂 — 1207 GAN 退役后默认臂 = KAP kisr
+        # (executor._execute_upscale_kisr, 不再 build GAN workflow)。
         extra = task.params.get("extra", {})
         extra_mode = extra.get("mode", "")
 
@@ -691,48 +693,98 @@ class TestFrameInterpRouting:
                 seed=task.params.get("seed"),
                 filename_prefix=task.params.get("filename_prefix", f"frame_interp_{task.task_id}"),
             )
+            routed_kisr = False
         else:
-            from src.v6.engines.workflow_builder import build_upscale_workflow
-            src_img = task.params.get("image", "")
-            workflow = build_upscale_workflow(
-                image_name=src_img,
-                upscale_model_name=task.params.get("upscale_model_name", "4x-UltraSharp.pth"),
-            )
+            # 默认臂 = KAP kisr (workflow 变量不建 — GAN 构建已退役)
+            routed_kisr = True
 
         assert _find_class_type_in_workflow(workflow, "RIFE VFI"), \
             "Expected RIFE VFI node in workflow for frame_interp routing"
+        assert not routed_kisr, \
+            "frame_interp must route to RIFE, not the default KAP kisr path"
 
-    def test_upscale_default_image(self):
-        """Regression: UPSCALE without extra.mode → image upscale (no RIFE VFI)."""
+    @pytest.mark.asyncio
+    async def test_upscale_default_image(self, monkeypatch, tmp_path):
+        """Regression (1207 GAN 退役): UPSCALE without extra.mode → KAP kisr 全链路由.
+
+        executor 真分支驱动 (mock kisr HTTP 边界, 同 kap_gate._fetch_snapshot
+        口径): 默认臂必须走 kisr jobs 面 (COMPLETED + 零 engine.submit),
+        不再 build GAN workflow (回滚锚仅剩 params.engine=comfyui_upscale
+        显式逃生口, 见 workflow_builder DEPRECATED 注)。
+        """
+        import base64
+
+        import src.v6.executor as executor_mod
+        import src.v6.kisr_client as kisr
         from src.v6.engines.workflow_builder import build_upscale_workflow
+        from src.v6.executor import TaskExecutor
+        from src.v6.store import TaskStore
+
+        # 回滚锚仍可显式逃生 — GAN workflow 构建在, 但已标注 DEPRECATED
+        assert build_upscale_workflow.__doc__.startswith("DEPRECATED 1207")
+
+        png_file = tmp_path / "in.png"
+        png_file.write_bytes(b"\x89PNG\r\n\x1a\n routing-fixture")
+        png_b64 = base64.b64encode(b"\x89PNG\r\n\x1a\n kisr-result").decode()
+
+        kisr_calls = {"submit": [], "poll": []}
+
+        async def fake_submit(base, token, image_path, scale):
+            kisr_calls["submit"].append({"base": base, "token": token,
+                                         "image_path": image_path, "scale": scale})
+            return "job_route_001"
+
+        async def fake_fetch(base, token, job_id):
+            kisr_calls["poll"].append(job_id)
+            return {"job_id": job_id, "status": "succeeded",
+                    "result": {"imageBase64": png_b64, "width": 2048,
+                               "height": 1024, "elapsedMs": 25_000, "scale": 4}}
+
+        monkeypatch.setenv("GOLD_TEAM_KAP_TOKEN", "route-test-token")
+        monkeypatch.setattr(kisr, "_submit_job", fake_submit)
+        monkeypatch.setattr(kisr, "_fetch_job", fake_fetch)
+        monkeypatch.setattr(executor_mod, "_UPSCALE_OUTPUT_ROOT", str(tmp_path / "out"))
+
+        store = TaskStore()
+        exe = TaskExecutor()
+        exe._running = True
+
+        engine_calls = {"submit": []}
+
+        class FakeEngine:
+            engine_id = "comfyui-auxiliary"
+            backend_type = None
+            name = "fake-aux"
+
+            async def submit(self, workflow, params):
+                engine_calls["submit"].append(workflow)
+                return "fake-job"
+
+            async def poll(self, jid):
+                return {"status": "failed", "error": "kisr path must not reach engine"}
+
+            async def get_output(self, jid):
+                return {"outputs": []}
+
+        monkeypatch.setattr(exe, "_resolve_engine", lambda eid, t: FakeEngine())
+        monkeypatch.setattr(executor_mod, "get_task_store", lambda: store)
 
         task = _make_task(
             task_type=TaskType.UPSCALE,
-            params={
-                "image": "test.png",
-            },
+            params={"image": str(png_file)},
+            task_id="upscale-kisr-route",
         )
+        await store.put(task)
+        await exe._execute_task(task)
+        stored = await store.get("upscale-kisr-route")
 
-        extra = task.params.get("extra", {})
-        extra_mode = extra.get("mode", "")
-
-        if extra_mode == "frame_interp":
-            from src.v6.engines.workflow_builder import build_frame_interpolate_workflow
-            workflow = build_frame_interpolate_workflow(
-                video_input=task.params.get("video", ""),
-            )
-        else:
-            src_img = task.params.get("image", "")
-            workflow = build_upscale_workflow(
-                image_name=src_img,
-                upscale_model_name=task.params.get("upscale_model_name", "4x-UltraSharp.pth"),
-            )
-
-        # Must NOT contain RIFE VFI node — this is the default upscale path
-        assert not _find_class_type_in_workflow(workflow, "RIFE VFI"), \
-            "Default UPSCALE should use image upscale, not RIFE VFI"
-        assert _find_class_type_in_workflow(workflow, "UpscaleModelLoader"), \
-            "Default UPSCALE should have UpscaleModelLoader"
+        # 默认臂 = KAP kisr: COMPLETED 经 kisr jobs 面 (非 engine.submit 公共路径)
+        assert stored.status == TaskStatus.COMPLETED, \
+            f"UPSCALE default should complete via kisr, got {stored.status}: {stored.error}"
+        assert kisr_calls["submit"] and kisr_calls["submit"][0]["scale"] == 4
+        assert kisr_calls["poll"] == ["job_route_001"]
+        assert engine_calls["submit"] == [], \
+            "Default UPSCALE must not build/submit the deprecated GAN workflow"
 
     def test_frame_interp_missing_video_fails(self):
         """WFB-08: frame_interp without video param must fail validation."""

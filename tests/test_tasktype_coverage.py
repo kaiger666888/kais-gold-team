@@ -5,7 +5,8 @@ Verifies:
   2. VIDEO_FINAL routes without params.extra.mode (default Wan I2V)
   3. IMAGE_DRAW routes without params.extra.mode (default FLUX Dev)
   4. UPSCALE routes without params.extra.mode (default image upscale)
-  5. MUSIC routes to an engine
+  5. MUSIC tasks are REJECTED (v1.5 boundary — MUSIC/SFX hosting removed,
+     callers must use /api/v1/ace/generate)
   6. TTS routes to an engine
   7. IMAGE_TO_3D routes to an engine
 """
@@ -18,6 +19,7 @@ from src.v6.engines.base import BaseEngine, EngineCapabilities
 from src.v6.engines.mock import MockEngine
 from src.v6.executor import TaskExecutor
 from src.v6.models.task import GenerationTask, TaskStatus, TaskType
+from src.v6.store import TaskStore
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +137,9 @@ def _build_test_executor() -> TaskExecutor:
     ))
 
     # Stubs for ComfyUI-routed types that mock doesn't explicitly list
+    # (incl. SHOT_ANALYSIS — production routes it to comfyui-primary and
+    # executor._execute_shot_analysis submits the workflow through the
+    # resolved engine; see build_shot_analysis_workflow)
     executor.register_engine(_StubEngine(
         "comfyui-primary",
         [t.value for t in (
@@ -143,7 +148,16 @@ def _build_test_executor() -> TaskExecutor:
             TaskType.VIDEO_FINAL, TaskType.VIDEO_PREVIEW,
             TaskType.IMAGE_DRAW, TaskType.IMAGE_REFINE,
             TaskType.UPSCALE, TaskType.FACE_RESTORE,
+            TaskType.SHOT_ANALYSIS,
         )],
+    ))
+
+    # Dedicated color-grade engine — production registers ColorGradeEngine
+    # (engine_id "color-grade", supported_types=["color_grade"],
+    # src/v6/engines/color_grade.py; DEDICATED_ENGINES[COLOR_GRADE])
+    executor.register_engine(_StubEngine(
+        "color-grade",
+        [TaskType.COLOR_GRADE.value],
     ))
 
     return executor
@@ -215,21 +229,30 @@ class TestTaskTypeRoutingCoverage:
         engine = executor._resolve_engine(engine_id, task)
         assert engine is not None, f"UPSCALE did not resolve to any engine (routed to '{engine_id}')"
 
-    def test_music_routes_to_engine(self):
-        """MUSIC routes to an engine (ACE-Step via DEDICATED_ENGINES)."""
+    @pytest.mark.asyncio
+    async def test_music_task_rejected_v15_boundary(self, monkeypatch):
+        """MUSIC 任务 v1.5 起应被拒 — FAILED + boundary 提示指向 /api/v1/ace/generate。
+
+        v1.5 真值: ACE-Step 托管已摘除 (router DEDICATED_ENGINES 无 MUSIC 条
+        目; executor MUSIC/SFX 分支拒绝) — 禁再断言 acestep-internal 旧语义。
+        """
+        store = TaskStore()
         executor = _build_test_executor()
-        router = EngineRouter(
-            local_available=True,
-            local_vram_used_gb=0.0,
-            primary_available=True,
-            auxiliary_available=True,
-        )
+        executor._running = True
+        monkeypatch.setattr(executor, "_resolve_engine", lambda eid, t: executor._engines["mock"])
+        monkeypatch.setattr("src.v6.executor.get_task_store", lambda: store)
+
         task = _make_task(TaskType.MUSIC, params={"prompt": "upbeat pop"})
-        pool, engine_id = router.route(task)
-        engine = executor._resolve_engine(engine_id, task)
-        assert engine is not None, f"MUSIC did not resolve to any engine (routed to '{engine_id}')"
-        # MUSIC is a dedicated type — should route to acestep-internal
-        assert engine_id == "acestep-internal", f"MUSIC should route to acestep-internal, got '{engine_id}'"
+        await store.put(task)
+        await executor._execute_task(task)
+
+        stored = await store.get(task.task_id)
+        assert stored.status == TaskStatus.FAILED, (
+            f"MUSIC task must be rejected since v1.5, got status={stored.status}")
+        # boundary 提示必须指路 Node 层正确入口
+        assert "/api/v1/ace/generate" in (stored.error or ""), (
+            f"MUSIC rejection error must point to /api/v1/ace/generate, got: {stored.error!r}")
+        assert "v1.5" in (stored.error or "")
 
     def test_tts_routes_to_engine(self):
         """TTS routes to an engine (subprocess TTS engines via DEDICATED_ENGINES)."""
