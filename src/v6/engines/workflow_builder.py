@@ -1311,13 +1311,14 @@ def build_face_restore_workflow(
     model_name: str = "4x-UltraSharp.pth",
     filename_prefix: str = "face_restored",
 ) -> dict[str, Any]:
-    """DEPRECATED 1207: GAN 超分已退役，UPSCALE 任务默认走 KAP kisr（见 executor.py）；本函数仅供 engine=comfyui_upscale 显式回滚。
+    """DEPRECATED 1207: GAN 超分已退役 — UPSCALE 默认走 KAP kisr（见 executor.py），FACE_RESTORE 默认走 KAP postprocess enhance（真 codeformer，见 executor.py / kap_postprocess.py）；本函数仅供 params.engine=comfyui_face_restore 显式回滚（逃生口，实跑撞 COMBO 校验 fail-fast 属预期）。
 
     Build a face restoration / image enhancement ComfyUI workflow.
 
-    NOTE: CodeFormer mtb nodes not functional (mtb face enhance only supports
-    GFPGAN/RestoreFormer models which are not installed). Falls back to
-    ImageUpscaleWithModel for high-quality enhancement on primary (RTX 3090).
+    NOTE (1207 实证): 本链无真正 face restore 节点 — 实质是 GAN 放大冒名
+    (mtb face enhance only supports GFPGAN/RestoreFormer models which are
+    not installed, 早已只回退 ImageUpscaleWithModel)。GAN 权重已移出
+    upscale_models → 此链已死, 仅作回滚锚保留函数体。
 
     Pipeline: LoadImage → UpscaleModelLoader → ImageUpscaleWithModel → SaveImage.
 

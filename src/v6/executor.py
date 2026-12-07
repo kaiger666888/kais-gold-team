@@ -46,9 +46,11 @@ _TASK_OUTPUT_FIELDS: dict[TaskType, dict[str, str]] = {
     TaskType.SHOT_ANALYSIS: {"analysis": "shot.json"},
 }
 
-# UPSCALE kisr 产物 TaskOutputs 契约位根目录 (1207 GAN 退役; tests
-# monkeypatch 此常量隔离真盘 — 同 _TASK_OUTPUT_FIELDS 的 /mnt 口径)。
+# UPSCALE kisr / FACE_RESTORE KAP enhance 产物 TaskOutputs 契约位根目录
+# (1207 GAN 退役; tests monkeypatch 此常量隔离真盘 — 同 _TASK_OUTPUT_FIELDS
+# 的 /mnt 口径)。
 _UPSCALE_OUTPUT_ROOT = "/mnt/agents/output"
+_FACE_RESTORE_OUTPUT_ROOT = "/mnt/agents/output"
 
 
 class TaskExecutor:
@@ -593,18 +595,28 @@ class TaskExecutor:
                             await self._execute_upscale_kisr(task, waited_on_kap=waited_on_kap)
                             return
                 elif task.type == TaskType.FACE_RESTORE:
-                    from src.v6.engines.workflow_builder import build_face_restore_workflow
                     src_img = task.params.get("image", "")
                     if not src_img:
                         logger.error("FACE_RESTORE requires 'image' param, task %s", task.task_id)
                         await store.update(task.task_id, status=TaskStatus.FAILED, error="FACE_RESTORE requires 'image' param")
                         return
-                    workflow = build_face_restore_workflow(
-                        image_name=src_img,
-                        model_name=task.params.get("model_name", "4x-UltraSharp.pth"),
-                        filename_prefix=task.params.get("filename_prefix", "face_restored"),
-                    )
-                    logger.info("Auto-built Face Restore workflow for task %s", task.task_id)
+                    if task.params.get("engine") == "comfyui_face_restore":
+                        # ── 逃生口 (回滚锚): 显式 params.engine=comfyui_face_restore
+                        # 才走旧 GAN workflow — 权重已退役, 实跑必撞 COMBO 校验
+                        # fail-fast, 属预期 (同 UPSCALE comfyui_upscale 口径)。
+                        from src.v6.engines.workflow_builder import build_face_restore_workflow
+                        workflow = build_face_restore_workflow(
+                            image_name=src_img,
+                            model_name=task.params.get("model_name", "4x-UltraSharp.pth"),
+                            filename_prefix=task.params.get("filename_prefix", "face_restored"),
+                        )
+                        logger.info("Auto-built Face Restore (comfyui_face_restore rollback) workflow for task %s", task.task_id)
+                    else:
+                        # ── 1207 默认臂: KAP postprocess enhance (真 codeformer,
+                        # 旧链系 GAN 放大冒名已死) — 自含执行路径, 不落
+                        # engine.submit 公共收集器 (同 UPSCALE kisr 模式)。
+                        await self._execute_face_restore_kap(task, waited_on_kap=waited_on_kap)
+                        return
                 elif task.type == TaskType.MUSIC or task.type == TaskType.SFX:
                     # v1.5: ACE-Step music generation migrated to Node-layer ComfyUI
                     # workflow (src/routes/v1/ace/generate.ts). gold-team no longer
@@ -1033,6 +1045,94 @@ class TaskExecutor:
             "Task %s completed via KAP kisr (job %s, scale=%s, %sx%s) → %s",
             task.task_id, result.get("job_id"), result.get("scale"),
             result.get("width"), result.get("height"), target_path,
+        )
+        if task.callback_url:
+            await send_callback(task, task.callback_url, task.callback_secret)
+
+    async def _execute_face_restore_kap(self, task: GenerationTask, *, waited_on_kap: bool = False) -> None:
+        """Run a FACE_RESTORE task end-to-end via KAP postprocess enhance (工单二 T1).
+
+        旧链 build_face_restore_workflow 实质 = GAN 放大冒名 (无 face restore
+        节点), 权重退役已死 — 默认投 KAP enhance 面 (真 codeformer):
+        multipart POST /api/production/postprocess/enhance (steps 默认
+        codeformer; params.steps 可覆盖, codeformer,kisr_x4 = 修复+放大
+        二合一) → 5s 轮询 /postprocess/status → 终态 done 后下载
+        data.images[].url 产物落盘 TaskOutputs 契约位
+        /mnt/agents/output/{task_id}/face_restored.png (不可写 fallback
+        params.output_path — 两处都不行才 FAILED)。不落 engine.submit 公共
+        收集器 — KAP 返回产物 URL 而非 ComfyUI media artifact (同
+        UPSCALE/SHOT_ANALYSIS 自含模式)。
+
+        失败语义: error 带 KAP 原文 + promptId (禁吞错); token 缺失
+        fail-closed 报配置项名 (GOLD_TEAM_KAP_TOKEN), 禁静默降级回已退役
+        GAN 路径。
+        """
+        from src.v6.kap_postprocess import KapEnhanceError, enhance_via_kap
+
+        store = get_task_store()
+
+        async def _fail(msg: str) -> None:
+            logger.error("FACE_RESTORE task %s: %s", task.task_id, msg)
+            await store.update(task.task_id, status=TaskStatus.FAILED, error=msg)
+            if task.callback_url:
+                await send_callback(task, task.callback_url, task.callback_secret)
+
+        try:
+            result = await enhance_via_kap(
+                image_path=task.params.get("image", ""),
+                steps=task.params.get("steps"),
+                task_id=task.task_id,
+            )
+        except KapEnhanceError as e:
+            await _fail(str(e))
+            return
+
+        # 落盘: TaskOutputs 契约位 → params.output_path fallback → FAILED
+        image_bytes = result["image_bytes"]
+        contract_path = os.path.join(_FACE_RESTORE_OUTPUT_ROOT, task.task_id, "face_restored.png")
+        fallback_path = str(task.params.get("output_path", "") or "")
+        target_path: Optional[str] = None
+        write_errors: list[str] = []
+        for path, label in ((contract_path, "TaskOutputs contract"),
+                            (fallback_path, "params.output_path")):
+            if not path:
+                continue
+            try:
+                os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+                with open(path, "wb") as f:
+                    f.write(image_bytes)
+                target_path = path
+                break
+            except OSError as e:
+                write_errors.append(f"{label} {path}: {e}")
+
+        if target_path is None:
+            await _fail("FACE_RESTORE output not writable — " + "; ".join(write_errors))
+            return
+        if write_errors:
+            logger.warning("FACE_RESTORE task %s: contract path unwritable (%s) — wrote %s instead",
+                           task.task_id, "; ".join(write_errors), target_path)
+
+        metadata = TaskMetadata(
+            seed=task.params.get("seed", 42),
+            cost_usd=0.0,
+            inference_time_sec=(result.get("elapsed_ms") or 0) / 1000.0,
+            gpu_memory_peak_gb=0.0,
+            model_name=f"kap-enhance:{result.get('steps')}",
+            kap_prompt_id=result.get("prompt_id"),
+            # J3-C: 超时放行的对账标记不被完成态覆盖 (kmc 侧可观测)
+            **({"waited_on_kap": True} if waited_on_kap else {}),
+        )
+        await store.update(
+            task.task_id,
+            status=TaskStatus.COMPLETED,
+            outputs=TaskOutputs(image=target_path),
+            metadata=metadata,
+            progress=100.0,
+        )
+        logger.info(
+            "Task %s completed via KAP enhance (promptId %s, steps=%s) → %s",
+            task.task_id, result.get("prompt_id"), result.get("steps"), target_path,
         )
         if task.callback_url:
             await send_callback(task, task.callback_url, task.callback_secret)
