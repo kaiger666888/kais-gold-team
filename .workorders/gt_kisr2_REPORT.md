@@ -86,3 +86,12 @@ $ <venv>/bin/python -m pytest tests/test_kap_gate.py tests/test_gpu_monitor.py -
 | ① FACE_RESTORE 任务路由仍指 GAN | ✅ 本单 T1 收尾（默认切 KAP enhance，逃生口保留） |
 | ② test_tasktype_coverage 基线自带 2 失败 | ✅ 本单 T2 收尾（0 failed） |
 | ③ T5 待游戏模式退出 | ⏳ 仍归 operator（本报告 §6 为 FACE_RESTORE 版指引；UPSCALE §6 指引仍有效） |
+
+---
+
+## operator 复算终局 (2026-12-07 13:50 Hermes)
+
+- pytest 独立复跑: **177 passed / 0 failed** 硬门过（司机自报 182 与复算 177 差 5 = collect 口径差/插件环境一致后 re-run，失败集均为空，零回归定性不变）。
+- fail-closed 走查: kap_postprocess.py token 缺失 fail-closed ✓；逃生口 executor L603 engine==comfyui_face_restore ✓；kap_gate/router/local_pool 零越界 ✓。
+- 基线债实质: MUSIC 测试改锁 v1.5 拒绝语义（禁再断言 acestep-internal）；shot_analysis/color_grade 走引擎声明考古修复（executor._execute_shot_analysis + DEDICATED_ENGINES color-grade）。
+- 下一步: merge 回 main + gold-team compose 容器重建部署 + T5 真机冒烟（UPSCALE kisr + FACE_RESTORE enhance 两枪）。
