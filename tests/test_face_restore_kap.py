@@ -63,7 +63,7 @@ class FakeKapKAP:
             entry["error"] = "CodeFormer 权重加载失败 (facerestore_models)"
         return entry
 
-    async def _download_image(self, url, token):
+    async def _download_image(self, url, token, base=""):
         self.downloads.append(url)
         return PNG_BYTES
 

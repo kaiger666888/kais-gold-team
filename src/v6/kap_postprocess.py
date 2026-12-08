@@ -70,7 +70,7 @@ async def _submit_enhance(base: str, token: str, image_path: str, steps: str) ->
     失败 (HTTP 4xx/5xx / 缺 promptId) raise KapEnhanceError, KAP 原文透传。
     """
     with open(image_path, "rb") as fh:
-        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC) as client:
+        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC, trust_env=False) as client:
             resp = await client.post(
                 f"{base}{ENHANCE_PATH}",
                 data={"steps": steps},
@@ -91,7 +91,7 @@ async def _submit_enhance(base: str, token: str, image_path: str, steps: str) ->
 
 async def _fetch_status(base: str, token: str, prompt_id: str) -> dict[str, Any]:
     """GET /api/production/postprocess/status?promptId={id} → data 剥壳 entry。"""
-    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC) as client:
+    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC, trust_env=False) as client:
         resp = await client.get(
             f"{base}{STATUS_PATH}",
             params={"promptId": prompt_id},
@@ -109,10 +109,44 @@ async def _fetch_status(base: str, token: str, prompt_id: str) -> dict[str, Any]
     return data
 
 
-async def _download_image(url: str, token: str) -> bytes:
-    """下载 data.images[].url 产物 (ComfyUI /view 或 kisr 投影产物 URL)。"""
+def _rewritable_artifact_url(url: str) -> bool:
+    """产物 URL host 与 KAP base 不同网段 (如 ComfyUI 内网名 comfyui-primary:8188)
+    而 gold-team 容器不在该网络 — 需重写为宿主网关 172.17.0.1:port。"""
+    from urllib.parse import urlparse
+    try:
+        artifact_host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return artifact_host in {"comfyui-primary", "comfyui-secondary",
+                             "comfyui-auxiliary", "localhost", "127.0.0.1"}
+
+
+def _artifact_url_fallback(url: str, base: str) -> str:
+    """把产物 URL 的 host:port 换成 KAP base 的 host (172.17.0.1) — ComfyUI
+    :8188 在宿主有端口映射, gold-team 容器只能走宿主网关。"""
+    from urllib.parse import urlparse, urlunparse
+    parsed = urlparse(url)
+    base_parsed = urlparse(base)
+    return urlunparse(parsed._replace(netloc=f"{base_parsed.hostname}:{parsed.port or 8188}"))
+
+
+def _download_image_log(netloc_from: str, netloc_to: str) -> None:
+    logger.info("artifact URL host rewrite: %s -> %s", netloc_from, netloc_to)
+
+
+async def _download_image(url: str, token: str, base: str = "") -> bytes:
+    """下载 data.images[].url 产物 (ComfyUI /view 或 kisr 投影产物 URL)。
+
+    ComfyUI 内网名 URL (comfyui-primary:8188) gold-team 容器不可达 (不在该
+    docker 网络) — 自动重写为宿主网关 host (KAP base 的 host, 端口保留)。"""
+    from urllib.parse import urlparse as _urlparse
+    if base and _rewritable_artifact_url(url):
+        rewritten = _artifact_url_fallback(url, base)
+        logger.info("artifact URL host rewrite: %s -> %s",
+                    _urlparse(url).netloc, _urlparse(rewritten).netloc)
+        url = rewritten
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SEC,
-                                 follow_redirects=True) as client:
+                                 follow_redirects=True, trust_env=False) as client:
         resp = await client.get(url, headers={"Authorization": f"Bearer {token}"})
     if resp.status_code >= 400:
         raise KapEnhanceError(
@@ -175,7 +209,7 @@ async def enhance_via_kap(
                     raise KapEnhanceError(
                         f"KAP enhance promptId {prompt_id} done but "
                         f"data.images[].url empty")
-                image_bytes = await _download_image(url, token)
+                image_bytes = await _download_image(url, token, base=base)
                 elapsed_ms = int((monotonic() - started) * 1000)
                 logger.info(
                     "[kap-enhance] task %s: promptId %s done (%d bytes, %.1fs elapsed)",
